@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>The Wrong-Bottleneck Staffing Paradox Across Four Industries</title>
+  <meta name="description" content="Replays 28 multi-seed operational staffing interventions across emergency care, rail yard, semiconductor fab, and airline workflows: contrasts zero-gain vanity additions against true bottleneck levers.">
+  <meta property="og:title" content="The Wrong-Bottleneck Staffing Paradox Across Four Industries">
+  <meta property="og:description" content="Add staff at the wrong station and total delay drops by ~0%. Explore 1,400 discrete-event runs and an interactive Kingman bottleneck simulator.">
+  <meta property="og:image" content="og-card.png">
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <header class="mast"><div class="in"></div></header>
+  <main class="wrap">
+    <section class="hero">
+      <div class="kicker">Queueing Physics &middot; 4 Industry Benchmarks &middot; 28 Policies &middot; 1,400 Runs</div>
+      <h1>Add staff at the wrong station and total delay drops by ~0%</h1>
+      <p class="thesis">Across four discrete-event workflow benchmarks—emergency care, rail classification, semiconductor fabrication, and a hub-and-spoke airline—replaying 50 paired random seeds per policy reveals a stark split: relieving the binding constraint slashes delay dramatically, while adding headcount or equipment off the bottleneck buys near-zero queue relief at full added cost.</p>
+    </section>
+
+    <div class="kpis" id="hero-kpis" style="margin:14px 0 18px"></div>
+
+    <div class="card panel">
+      <div class="sec-h">
+        <h2 style="margin:0">Delay change vs. resource cost change (all 24 interventions)</h2>
+        <span class="small">Each dot is the 50-seed mean delta vs. each industry’s <code>Standard process</code> baseline</span>
+      </div>
+      <div class="legend" id="scatter-legend"></div>
+      <div id="scatter-host"></div>
+      <p class="small" style="margin:6px 0 0">Lower is better (less critical wait). Left of 0% saves resource cost; right adds resource cost. Points hovering along the 0% dashed band are vanity additions that spend money without relieving the queue.</p>
+    </div>
+
+    <div class="sec-h">
+      <h2>Top bottleneck lever vs. worst vanity addition by industry</h2>
+      <span class="small">Click any industry to explore its policy curve inside the Kingman bottleneck simulator</span>
+    </div>
+    <div class="grid g2" id="industry-cards"></div>
+
+    <div class="callout" style="margin-top:20px">
+      <b>Four caveats to read before ranking policies:</b>
+      <ul style="margin:6px 0 0 18px;padding:0">
+        <li><b>Airline schedule padding:</b> <code>Pad the hub turn</code> jumps on-time share from 39.7% to 60.6% by moving the target window, while critical wait barely budges (14.80 h &rarr; 14.79 h) and p95 cycle time rises (298.6 &rarr; 301.2 min).</li>
+        <li><b>Emergency downstream boundary:</b> <code>Earlier ward transfer</code> cuts critical wait 30.2% and ED resource cost 20.6%, but inpatient ward capacity and costs outside the ED stream are omitted.</li>
+        <li><b>Fab yield vs. lateness trade-off:</b> <code>Add an extra inspection</code> lifts die yield (86.3% &rarr; 91.9%) yet pushes late lots from 5.20 to 31.24 out of 53 (+36.6% wait, +11.8% cost).</li>
+        <li><b>Rail self-funding relief:</b> Adding one team at <code>Classification</code> clears the yard earlier, cutting both wait (&minus;31.2%) and resource cost (&minus;8.4%).</li>
+      </ul>
+    </div>
+
+    <div class="sec-h">
+      <h2>Full 28-policy ledger</h2>
+      <a class="small" href="calculator.html">Open Kingman bottleneck calculator &rarr;</a>
+    </div>
+    <div class="tbl"><table id="tbl-all"></table></div>
+  </main>
+  <footer><div class="in"></div></footer>
+
+  <script type="module">
+    import { COL, fmt, renderChrome, svg, text, scale, hover, clear } from './js/kit.js';
+    import { industrySummary, rankPolicies } from './js/model.js';
+
+    const IND_COL = {
+      emergency: COL.terra,
+      rail: COL.teal,
+      fab: COL.indigo,
+      airline: COL.ochre,
+    };
+
+    const CHIP_CLS = {
+      'True bottleneck lever': 'good',
+      'Cost-saving process redesign': 'info',
+      'Zero-gain vanity addition': 'warn',
+      'Trade-off': 'bad',
+      'Baseline': 'info',
+    };
+
+    renderChrome({
+      brandMain: 'Wrong-Bottleneck',
+      brandSub: 'Operations Benchmarks',
+      repo: 'https://github.com/sanh2o/wrong-bottleneck-staffing-paradox',
+      tabs: [
+        ['home', 'index.html', 'Industries'],
+        ['calc', 'calculator.html', 'Calculator'],
+        ['meth', 'methods.html', 'Methods & sources'],
+      ],
+      active: 'home',
+      footerHtml: '<span>Data: <code>Industry-study.csv</code> (4 industries, 28 policies, 50 paired seeds each; illustrative CAD)</span> &middot; <a href="methods.html">Methods &amp; sources</a>',
+    });
+
+    const data = await (await fetch('./data/industries.json')).json();
+    const summaries = data.industries.map(industrySummary);
+
+    // Count vanity additions with <1% wait reduction and >0% cost
+    const allNonBase = summaries.flatMap((s) => s.ranked.filter((p) => !p.is_baseline));
+    const vanityCount = allNonBase.filter((p) => p.classification === 'Zero-gain vanity addition').length;
+    const erSum = summaries.find((s) => s.id === 'emergency');
+    const erRatio = erSum.bestStaffing.leverage.hoursPer10kCAD / Math.max(0.01, erSum.worstStaffing.leverage.hoursPer10kCAD);
+
+    document.getElementById('hero-kpis').innerHTML = `
+      <div class="kpi"><b>${data.industry_count} &times; ${data.policy_count / data.industry_count}</b><span>Industries &times; policies (${fmt.n(data.total_simulation_runs)} runs)</span></div>
+      <div class="kpi warn"><b>${vanityCount} / ${allNonBase.length}</b><span>Zero-gain vanity additions</span></div>
+      <div class="kpi good"><b>&minus;31.2%</b><span>Rail Classification wait (&minus;8.4% cost)</span></div>
+      <div class="kpi good"><b>${fmt.n(erRatio, 0)}&times;</b><span>ER Treatment bay vs. Intake h/$10k</span></div>
+    `;
+
+    // Legend
+    document.getElementById('scatter-legend').innerHTML = data.industries
+      .map((ind) => `<span><i style="background:${IND_COL[ind.id]}"></i>${ind.short}</span>`)
+      .join('') + `<span style="margin-left:auto" class="small">Filled = staffing add &middot; Hollow = process redesign</span>`;
+
+    // Main inline SVG scatter: X = delta cost %, Y = delta wait % (negative/faster at bottom)
+    const host = clear(document.getElementById('scatter-host'));
+    const W = 900, H = 370, M = { l: 64, r: 28, t: 24, b: 48 };
+    const xMin = -24, xMax = 14, yMin = -40, yMax = 46;
+    const x = scale(xMin, xMax, M.l, W - M.r);
+    const y = scale(yMin, yMax, H - M.b, M.t);
+    const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart' }, host);
+
+    // Subtle shaded "vanity band" around 0% wait change (-1.5% to +1.5%) and positive cost
+    svg('rect', {
+      x: x(0), y: y(1.5), width: x(xMax) - x(0), height: Math.max(4, y(-1.5) - y(1.5)),
+      fill: COL.ochreS, opacity: 0.72, rx: 3,
+    }, chart);
+    text(chart, x(xMax) - 6, y(1.5) - 7, 'Vanity band: added cost, ~0% wait relief', {
+      'text-anchor': 'end', fill: '#8a6115', 'font-size': 10.5, 'font-weight': 600,
+    });
+
+    // Grid lines
+    for (const gx of [-20, -15, -10, -5, 0, 5, 10]) {
+      svg('line', {
+        x1: x(gx), x2: x(gx), y1: M.t, y2: H - M.b,
+        stroke: gx === 0 ? COL.line2 : COL.line,
+        'stroke-dasharray': gx === 0 ? '4 3' : '2 3',
+      }, chart);
+      text(chart, x(gx), H - M.b + 16, `${gx > 0 ? '+' : ''}${gx}%`, { 'text-anchor': 'middle', class: 'lbl' });
+    }
+    for (const gy of [-35, -25, -15, -5, 0, 10, 20, 30, 40]) {
+      svg('line', {
+        x1: M.l, x2: W - M.r, y1: y(gy), y2: y(gy),
+        stroke: gy === 0 ? COL.line2 : COL.line,
+        'stroke-dasharray': gy === 0 ? '4 3' : '2 3',
+      }, chart);
+      text(chart, M.l - 8, y(gy) + 4, `${gy > 0 ? '+' : ''}${gy}%`, { 'text-anchor': 'end', class: 'lbl' });
+    }
+
+    // Quadrant labels (Cartesian: down = less wait / faster, left = less cost)
+    text(chart, M.l + 8, H - M.b - 8, 'Faster & cheaper (best)', { fill: COL.sage, 'font-size': 11, 'font-weight': 600 });
+    text(chart, x(xMax) - 8, H - M.b - 8, 'Faster at added cost (bottleneck lever)', { 'text-anchor': 'end', fill: COL.teal, 'font-size': 11, 'font-weight': 600 });
+    text(chart, x(xMax) - 8, M.t + 14, 'Slower & costlier (trade-off)', { 'text-anchor': 'end', fill: COL.terra, 'font-size': 11, 'font-weight': 600 });
+
+    // Axis titles
+    text(chart, (M.l + W - M.r) / 2, H - 10, 'Δ Resource Cost vs. Standard process (%)', { 'text-anchor': 'middle', 'font-weight': 600 });
+    text(chart, 16, (M.t + H - M.b) / 2, 'Δ Critical Wait (%) — lower is faster', { 'text-anchor': 'middle', 'font-weight': 600, transform: `rotate(-90 16 ${(M.t + H - M.b) / 2})` });
+
+    // Key callout labels on selected extreme points (hand-placed to prevent overlap)
+    const callouts = {
+      'Earlier ward transfer': { dx: 10, dy: -6, anchor: 'start', text: 'ER: Earlier ward transfer' },
+      'Add one team at Classification': { dx: 10, dy: 4, anchor: 'start', text: 'Rail: Classification crew' },
+      'Pre-sort at receiving': { dx: 10, dy: -6, anchor: 'start', text: 'Rail: Pre-sort' },
+      'Add one ground team at Central hub': { dx: -10, dy: 4, anchor: 'end', text: 'Air: Central hub team' },
+      'Add one bay at Treatment bays': { dx: 10, dy: 12, anchor: 'start', text: 'ER: Treatment bay' },
+      'Add one tool at Patterning': { dx: 10, dy: -6, anchor: 'start', text: 'Fab: Patterning tool' },
+      'Add an extra inspection': { dx: -12, dy: 14, anchor: 'end', text: 'Fab: Extra inspection (+yield, +wait)' },
+    };
+
+    for (const ind of data.industries) {
+      const col = IND_COL[ind.id];
+      for (const p of rankPolicies(ind.policies)) {
+        if (p.is_baseline) continue;
+        const cx = x(p.delta_vs_baseline.resource_cost_pct);
+        const cy = y(p.delta_vs_baseline.critical_wait_pct);
+        const isProc = p.kind === 'process';
+        const dot = svg('circle', {
+          cx, cy, r: isProc ? 6.5 : 6,
+          fill: isProc ? '#F2EFE8' : col,
+          stroke: col,
+          'stroke-width': isProc ? 2.4 : 1.5,
+          opacity: 0.92,
+          style: 'cursor:pointer',
+        }, chart);
+        const lev = p.leverage.ratioDefined
+          ? `${fmt.n(p.leverage.hoursPer10kCAD, 1)} h saved / CAD 10k`
+          : (p.leverage.isCostSaving ? 'Cost-saving (wait & cost both fell)' : '—');
+        hover(dot, () =>
+          `<b>${ind.short}: ${p.policy}</b><br>` +
+          `Wait: ${fmt.n(p.kpis.critical_wait_h.mean, 2)} h (${p.delta_vs_baseline.critical_wait_pct > 0 ? '+' : ''}${fmt.n(p.delta_vs_baseline.critical_wait_pct, 2)}%)<br>` +
+          `Cost: CAD ${fmt.n(p.kpis.resource_cost_CAD.mean, 0)} (${p.delta_vs_baseline.resource_cost_pct > 0 ? '+' : ''}${fmt.n(p.delta_vs_baseline.resource_cost_pct, 2)}%)<br>` +
+          `On-time: ${fmt.n(p.kpis.on_time_pct.mean, 2)}% &middot; Late: ${fmt.n(p.kpis.late_count.mean, 2)}<br>` +
+          `Leverage: ${lev}<br>` +
+          `Class: ${p.classification}`
+        );
+        const co = callouts[p.policy];
+        if (co) {
+          text(chart, cx + co.dx, cy + co.dy, co.text, {
+            'text-anchor': co.anchor, 'font-size': 10.5, fill: COL.ink, 'font-weight': 500,
+          });
+        }
+      }
+    }
+
+    // Industry cards with mini inline SVG comparing top staffing lever vs worst vanity addition
+    const cardsHost = clear(document.getElementById('industry-cards'));
+    for (const s of summaries) {
+      const ind = data.industries.find((i) => i.id === s.id);
+      const top = s.bestStaffing;
+      const worst = s.worstStaffing;
+      const col = IND_COL[s.id];
+
+      const card = document.createElement('article');
+      card.className = 'card cor';
+      card.innerHTML = `
+        <div class="sec-h" style="justify-content:space-between">
+          <div>
+            <h3>${s.label}</h3>
+            <div class="where">${s.scenario} &middot; ${s.journeys} jobs/run &middot; Bottleneck: ${s.bottleneck_stage}</div>
+          </div>
+          <span class="chip ${CHIP_CLS[top.classification]}">${top.classification.split(' ')[0]}</span>
+        </div>
+        <div class="mini-svg"></div>
+        <div class="stats">
+          <div class="stat"><b>${fmt.n(s.baseline.kpis.critical_wait_h.mean, 1)} h</b><span>Baseline wait</span></div>
+          <div class="stat"><b>${fmt.n(top.delta_vs_baseline.critical_wait_pct, 1)}%</b><span>Best staff Δ wait</span></div>
+          <div class="stat"><b>${worst.delta_vs_baseline.critical_wait_pct > 0 ? '+' : ''}${fmt.n(worst.delta_vs_baseline.critical_wait_pct, 1)}%</b><span>Worst add Δ wait</span></div>
+        </div>
+        <p class="small" style="margin:0">${ind.primary_lever_note}</p>
+        <div><a class="btn ghost" href="calculator.html?ind=${s.id}">Simulate ${s.short} bottleneck &rarr;</a></div>
+      `;
+
+      const miniHost = card.querySelector('.mini-svg');
+      const mW = 460, mH = 74;
+      const ms = svg('svg', { viewBox: `0 0 ${mW} ${mH}`, class: 'chart' }, miniHost);
+      const barMax = Math.max(5, Math.abs(top.delta_vs_baseline.critical_wait_pct), Math.abs(worst.delta_vs_baseline.critical_wait_pct)) * 1.25;
+      const mx = scale(0, barMax, 185, mW - 58);
+      const rows = [
+        ['Best: ' + top.policy.replace(/^Add (one |an )/, '+1 ').replace(/^ground team at /, '').replace(/^bay at /, '').replace(/^team at /, '').replace(/^tool at /, ''), Math.max(0, -top.delta_vs_baseline.critical_wait_pct), col, top],
+        ['Worst: ' + worst.policy.replace(/^Add (one |an )/, '+1 ').replace(/^ground team at /, '').replace(/^desk at /, '').replace(/^switch crew at /, '').replace(/^port at /, ''), Math.max(0, -worst.delta_vs_baseline.critical_wait_pct), COL.line2, worst],
+      ];
+      rows.forEach(([lbl, mag, fill, p], idx) => {
+        const yy = 12 + idx * 30;
+        text(ms, 177, yy + 16, lbl, { 'text-anchor': 'end', 'font-size': 11.5 });
+        const rect = svg('rect', { x: 185, y: yy + 3, width: Math.max(3, mx(mag) - 185), height: 18, rx: 3, fill }, ms);
+        text(ms, mx(mag) + 6, yy + 16, `${p.delta_vs_baseline.critical_wait_pct > 0 ? '+' : ''}${fmt.n(p.delta_vs_baseline.critical_wait_pct, 1)}% wait`, { class: 'lbl' });
+        hover(rect, `<b>${p.policy}</b><br>Δ Wait: ${fmt.n(p.delta_vs_baseline.critical_wait_pct, 2)}% &middot; Δ Cost: ${p.delta_vs_baseline.resource_cost_pct > 0 ? '+' : ''}${fmt.n(p.delta_vs_baseline.resource_cost_pct, 2)}%`);
+      });
+
+      cardsHost.appendChild(card);
+    }
+
+    // Full 28-policy ledger
+    const allRows = [];
+    for (const s of summaries) {
+      for (const p of s.ranked) {
+        const lev = p.is_baseline
+          ? '—'
+          : (p.leverage.ratioDefined ? `${fmt.n(p.leverage.hoursPer10kCAD, 1)}` : (p.leverage.isCostSaving ? 'saves cost' : '—'));
+        allRows.push(`
+          <tr ${p.rank === 1 ? 'class="hl"' : ''}>
+            <td><a href="calculator.html?ind=${s.id}"><b>${s.short}</b></a></td>
+            <td>${p.policy}</td>
+            <td><span class="chip ${CHIP_CLS[p.classification]}">${p.classification}</span></td>
+            <td class="n">${fmt.n(p.kpis.critical_wait_h.mean, 2)}</td>
+            <td class="n">${p.delta_vs_baseline.critical_wait_pct > 0 ? '+' : ''}${fmt.n(p.delta_vs_baseline.critical_wait_pct, 2)}%</td>
+            <td class="n">${fmt.n(p.kpis.resource_cost_CAD.mean, 0)}</td>
+            <td class="n">${p.delta_vs_baseline.resource_cost_pct > 0 ? '+' : ''}${fmt.n(p.delta_vs_baseline.resource_cost_pct, 2)}%</td>
+            <td class="n">${lev}</td>
+            <td class="n">${fmt.n(p.kpis.on_time_pct.mean, 2)}%</td>
+          </tr>
+        `);
+      }
+    }
+    document.getElementById('tbl-all').innerHTML = `
+      <thead><tr>
+        <th>Industry</th><th>Policy</th><th>Class</th>
+        <th class="n">Wait (h)</th><th class="n">Δ Wait</th>
+        <th class="n">Cost (CAD)</th><th class="n">Δ Cost</th>
+        <th class="n">h / $10k</th><th class="n">On-time</th>
+      </tr></thead>
+      <tbody>${allRows.join('')}</tbody>
+    `;
+  </script>
+</body>
+</html>

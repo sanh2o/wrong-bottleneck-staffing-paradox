@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kingman Bottleneck Simulator · Wrong-Bottleneck Paradox</title>
+  <meta name="description" content="Interactive 2-stage Kingman / Goldratt queue simulator comparing adding staff at the bottleneck vs. a non-bottleneck station alongside 28 empirical industry policies.">
+  <meta property="og:title" content="Kingman Bottleneck Simulator · Wrong-Bottleneck Paradox">
+  <meta property="og:image" content="og-card.png">
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <header class="mast"><div class="in"></div></header>
+  <main class="wrap">
+    <div class="hero" style="padding-bottom:0">
+      <div class="kicker">Interactive 2-Stage Queueing Lab</div>
+      <h1>Kingman / Goldratt bottleneck simulator</h1>
+      <p class="thesis">Compare adding servers (<code>+&Delta;s</code>) at the heavily utilized <b>bottleneck stage</b> versus a lightly loaded <b>non-bottleneck stage</b>. Queue wait follows Kingman’s VUT approximation: <code>W<sub>q</sub> &approx; (&rho; / (1&minus;&rho;)) &middot; ((c<sub>a</sub>&sup2; + c<sub>s</sub>&sup2;) / 2) &middot; t<sub>s</sub></code>.</p>
+    </div>
+
+    <div class="calc">
+      <aside class="card side">
+        <div class="ctl">
+          <label for="ind">Industry preset</label>
+          <select id="ind"></select>
+          <div class="src" id="preset-note"></div>
+        </div>
+
+        <details class="grp" open>
+          <summary>Demand &amp; Staffing Addition</summary>
+          <div class="ctl">
+            <label for="lam">Arrival rate (&lambda;) <span class="v" id="lam-v"></span></label>
+            <input type="range" id="lam" min="1" max="10" step="0.1">
+          </div>
+          <div class="ctl">
+            <label for="ds">Servers to add (+&Delta;s) <span class="v" id="ds-v"></span></label>
+            <input type="range" id="ds" min="1" max="3" step="1">
+          </div>
+        </details>
+
+        <details class="grp" open>
+          <summary>Stage A · Bottleneck</summary>
+          <div class="ctl">
+            <label for="bn-ts"><span id="bn-lbl">Service time</span> <span class="v" id="bn-ts-v"></span></label>
+            <input type="range" id="bn-ts" min="10" max="90" step="1">
+          </div>
+          <div class="ctl">
+            <label for="bn-s">Baseline servers <span class="v" id="bn-s-v"></span></label>
+            <input type="range" id="bn-s" min="1" max="10" step="1">
+          </div>
+        </details>
+
+        <details class="grp" open>
+          <summary>Stage B · Non-bottleneck</summary>
+          <div class="ctl">
+            <label for="nb-ts"><span id="nb-lbl">Service time</span> <span class="v" id="nb-ts-v"></span></label>
+            <input type="range" id="nb-ts" min="4" max="60" step="1">
+          </div>
+          <div class="ctl">
+            <label for="nb-s">Baseline servers <span class="v" id="nb-s-v"></span></label>
+            <input type="range" id="nb-s" min="1" max="10" step="1">
+          </div>
+        </details>
+
+        <details class="grp">
+          <summary>Variability (V factor)</summary>
+          <div class="ctl">
+            <label for="ca">Arrival CV (c<sub>a</sub>) <span class="v" id="ca-v"></span></label>
+            <input type="range" id="ca" min="0.2" max="1.8" step="0.05">
+          </div>
+          <div class="ctl">
+            <label for="cs">Service CV (c<sub>s</sub>) <span class="v" id="cs-v"></span></label>
+            <input type="range" id="cs" min="0.2" max="1.8" step="0.05">
+          </div>
+        </details>
+      </aside>
+
+      <section style="display:flex;flex-direction:column;gap:16px">
+        <div id="sat-flag" class="flag" style="display:none"></div>
+        <div class="kpis" id="calc-kpis"></div>
+
+        <div class="card panel">
+          <h3>The Kingman utilization cliff (W<sub>q</sub> vs. &rho;)</h3>
+          <div class="sub">Adding +&Delta;s at the steep part of the curve slashes wait exponentially; adding +&Delta;s on the flat tail buys almost nothing.</div>
+          <div id="curve-host"></div>
+        </div>
+
+        <div class="card panel">
+          <h3>Two-stage total lead time comparison</h3>
+          <div class="sub">Total elapsed time = Bottleneck wait + Non-bottleneck wait + Irreducible service time</div>
+          <div id="bars-host"></div>
+        </div>
+
+        <div class="card panel">
+          <h3 id="insp-title">Empirical policy replay</h3>
+          <div class="sub" id="insp-sub"></div>
+          <div class="tbl"><table id="insp-tbl"></table></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <footer><div class="in"></div></footer>
+
+  <script type="module">
+    import { COL, fmt, renderChrome, svg, text, scale, hover, clear } from './js/kit.js';
+    import { compareTwoStageStaffing, rankPolicies } from './js/model.js';
+
+    const CHIP_CLS = {
+      'True bottleneck lever': 'good',
+      'Cost-saving process redesign': 'info',
+      'Zero-gain vanity addition': 'warn',
+      'Trade-off': 'bad',
+      'Baseline': 'info',
+    };
+
+    renderChrome({
+      brandMain: 'Wrong-Bottleneck',
+      brandSub: 'Operations Benchmarks',
+      repo: 'https://github.com/sanh2o/wrong-bottleneck-staffing-paradox',
+      tabs: [
+        ['home', 'index.html', 'Industries'],
+        ['calc', 'calculator.html', 'Calculator'],
+        ['meth', 'methods.html', 'Methods & sources'],
+      ],
+      active: 'calc',
+      footerHtml: '<span>Illustrative Kingman VUT presets calibrated to qualitative regimes &middot; 28 empirical policies from <code>Industry-study.csv</code></span>',
+    });
+
+    const data = await (await fetch('./data/industries.json')).json();
+    const byId = Object.fromEntries(data.industries.map((i) => [i.id, i]));
+
+    const el = (id) => document.getElementById(id);
+    const indSel = el('ind');
+    for (const ind of data.industries) {
+      const opt = document.createElement('option');
+      opt.value = ind.id;
+      opt.textContent = `${ind.label} (${ind.scenario})`;
+      indSel.appendChild(opt);
+    }
+
+    const params = new URLSearchParams(location.search);
+    const initialInd = byId[params.get('ind')] ? params.get('ind') : 'emergency';
+
+    function loadPreset(id, keepQuery = false) {
+      const ind = byId[id];
+      const p = ind.kingman_preset;
+      indSel.value = id;
+      el('lam').value = keepQuery && params.has('lam') ? params.get('lam') : p.lambda_per_hr;
+      el('ds').value = keepQuery && params.has('ds') ? params.get('ds') : 1;
+      el('bn-ts').value = keepQuery && params.has('bnt') ? params.get('bnt') : p.bn_service_min;
+      el('bn-s').value = keepQuery && params.has('bns') ? params.get('bns') : p.bn_servers;
+      el('nb-ts').value = keepQuery && params.has('nbt') ? params.get('nbt') : p.nb_service_min;
+      el('nb-s').value = keepQuery && params.has('nbs') ? params.get('nbs') : p.nb_servers;
+      el('ca').value = keepQuery && params.has('ca') ? params.get('ca') : p.ca;
+      el('cs').value = keepQuery && params.has('cs') ? params.get('cs') : p.cs;
+      el('bn-lbl').textContent = `${p.bn_label} (t_s)`;
+      el('nb-lbl').textContent = `${p.nb_label} (t_s)`;
+      el('preset-note').textContent = `Illustrative regime preset for ${ind.scenario}`;
+    }
+
+    function update() {
+      const ind = byId[indSel.value];
+      const p = ind.kingman_preset;
+      const lambdaPerHr = +el('lam').value;
+      const deltaServers = +el('ds').value;
+      const bnServiceMin = +el('bn-ts').value;
+      const bnServers = +el('bn-s').value;
+      const nbServiceMin = +el('nb-ts').value;
+      const nbServers = +el('nb-s').value;
+      const ca = +el('ca').value;
+      const cs = +el('cs').value;
+
+      el('lam-v').textContent = `${fmt.n(lambdaPerHr, 1)} / hr`;
+      el('ds-v').textContent = `+${deltaServers} server${deltaServers > 1 ? 's' : ''}`;
+      el('bn-ts-v').textContent = `${bnServiceMin} min`;
+      el('bn-s-v').textContent = `${bnServers}`;
+      el('nb-ts-v').textContent = `${nbServiceMin} min`;
+      el('nb-s-v').textContent = `${nbServers}`;
+      el('ca-v').textContent = fmt.n(ca, 2);
+      el('cs-v').textContent = fmt.n(cs, 2);
+
+      // Update shareable URL query
+      const q = new URLSearchParams({
+        ind: ind.id,
+        lam: String(lambdaPerHr),
+        ds: String(deltaServers),
+        bnt: String(bnServiceMin),
+        bns: String(bnServers),
+        nbt: String(nbServiceMin),
+        nbs: String(nbServers),
+        ca: String(ca),
+        cs: String(cs),
+      });
+      history.replaceState(null, '', `?${q.toString()}`);
+
+      const res = compareTwoStageStaffing({
+        lambdaPerHr, bnServiceMin, bnServers, nbServiceMin, nbServers, ca, cs, deltaServers,
+      });
+
+      const flag = el('sat-flag');
+      if (res.baseline.bn.saturated || res.baseline.nb.saturated) {
+        flag.style.display = 'block';
+        flag.textContent = `Queue saturated at baseline (ρ ≥ 1.00; clamped to 0.99 for finite Kingman display). Increase baseline servers or reduce arrival rate λ.`;
+      } else {
+        flag.style.display = 'none';
+      }
+
+      el('calc-kpis').innerHTML = `
+        <div class="kpi ${res.baseline.bn.rhoRaw >= 0.85 ? 'bad' : 'warn'}"><b>${fmt.pct(res.baseline.bn.rhoRaw, 1)}</b><span>Bottleneck ρ (${p.bn_label})</span></div>
+        <div class="kpi good"><b>${fmt.n(res.addBottleneck.deltaWqPct, 1)}%</b><span>Total wait Δ (+${deltaServers} at bottleneck)</span></div>
+        <div class="kpi warn"><b>${fmt.n(res.addNonBottleneck.deltaWqPct, 1)}%</b><span>Total wait Δ (+${deltaServers} non-bottleneck)</span></div>
+        <div class="kpi"><b>${res.leverageAdvantageRatio != null ? fmt.n(res.leverageAdvantageRatio, 1) + '×' : '∞'}</b><span>Bottleneck vs. non-bottleneck gain</span></div>
+      `;
+
+      // Utilization cliff SVG
+      const curveHost = clear(el('curve-host'));
+      const W = 760, H = 260, M = { l: 58, r: 24, t: 18, b: 40 };
+      const maxWq = Math.max(
+        60,
+        ...res.curve.map((c) => c.wqMin),
+        res.baseline.bn.wqMin,
+        res.addBottleneck.bn.wqMin
+      );
+      const yMax = Math.min(2400, maxWq * 1.08);
+      const x = scale(0, 1, M.l, W - M.r);
+      const y = scale(0, yMax, H - M.b, M.t);
+      const cs_ = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart' }, curveHost);
+
+      for (const gx of [0, 0.2, 0.4, 0.6, 0.8, 1.0]) {
+        svg('line', { x1: x(gx), x2: x(gx), y1: M.t, y2: H - M.b, stroke: COL.line, 'stroke-dasharray': '2 3' }, cs_);
+        text(cs_, x(gx), H - M.b + 16, `${Math.round(gx * 100)}%`, { 'text-anchor': 'middle', class: 'lbl' });
+      }
+      for (let i = 0; i <= 4; i++) {
+        const gv = (yMax * i) / 4;
+        svg('line', { x1: M.l, x2: W - M.r, y1: y(gv), y2: y(gv), stroke: COL.line, 'stroke-dasharray': '2 3' }, cs_);
+        text(cs_, M.l - 8, y(gv) + 4, `${fmt.n(gv, 0)}m`, { 'text-anchor': 'end', class: 'lbl' });
+      }
+      const dPath = res.curve
+        .map((pt, i) => `${i === 0 ? 'M' : 'L'}${x(pt.rho).toFixed(1)},${y(Math.min(yMax, pt.wqMin)).toFixed(1)}`)
+        .join(' ');
+      svg('path', { d: dPath, fill: 'none', stroke: COL.slate, 'stroke-width': 2.2 }, cs_);
+
+      // Arrow showing bottleneck drop along curve
+      const bnBefore = res.baseline.bn;
+      const bnAfter = res.addBottleneck.bn;
+      svg('line', {
+        x1: x(bnBefore.rho), y1: y(Math.min(yMax, bnBefore.wqMin)),
+        x2: x(bnAfter.rho), y2: y(Math.min(yMax, bnAfter.wqMin)),
+        stroke: COL.teal, 'stroke-width': 2, 'stroke-dasharray': '4 3',
+      }, cs_);
+
+      const markers = [
+        [bnBefore.rho, Math.min(yMax, bnBefore.wqMin), COL.terra, `BN base (${fmt.pct(bnBefore.rhoRaw, 0)})`, `<b>Bottleneck baseline</b><br>ρ = ${fmt.pct(bnBefore.rhoRaw, 1)} · Wq = ${fmt.n(bnBefore.wqMin, 1)} min`],
+        [bnAfter.rho, Math.min(yMax, bnAfter.wqMin), COL.teal, `BN +${deltaServers} (${fmt.pct(bnAfter.rhoRaw, 0)})`, `<b>Bottleneck +${deltaServers} server</b><br>ρ = ${fmt.pct(bnAfter.rhoRaw, 1)} · Wq = ${fmt.n(bnAfter.wqMin, 1)} min`],
+        [res.baseline.nb.rho, Math.min(yMax, res.baseline.nb.wqMin), COL.ochre, `Non-BN (${fmt.pct(res.baseline.nb.rhoRaw, 0)})`, `<b>Non-bottleneck baseline</b><br>ρ = ${fmt.pct(res.baseline.nb.rhoRaw, 1)} · Wq = ${fmt.n(res.baseline.nb.wqMin, 1)} min`],
+      ];
+      markers.forEach(([rx, ry, fill, lbl, tipHtml], idx) => {
+        const c = svg('circle', { cx: x(rx), cy: y(ry), r: 6.5, fill, stroke: '#fff', 'stroke-width': 1.5, style: 'cursor:pointer' }, cs_);
+        hover(c, tipHtml);
+        text(cs_, x(rx) + (rx > 0.72 ? -10 : 10), y(ry) + (idx === 1 ? 16 : -8), lbl, {
+          'text-anchor': rx > 0.72 ? 'end' : 'start', 'font-size': 11, fill, 'font-weight': 600,
+        });
+      });
+      text(cs_, (M.l + W - M.r) / 2, H - 8, 'Station utilization ρ = λ · t_s / s', { 'text-anchor': 'middle', 'font-weight': 600 });
+
+      // Stacked lead-time bars
+      const barsHost = clear(el('bars-host'));
+      const bW = 760, bH = 128, bL = 175, bR = 88;
+      const bMax = Math.max(10, res.baseline.totalLeadMin, res.addNonBottleneck.totalLeadMin, res.addBottleneck.totalLeadMin) * 1.1;
+      const bx = scale(0, bMax, bL, bW - bR);
+      const bs = svg('svg', { viewBox: `0 0 ${bW} ${bH}`, class: 'chart' }, barsHost);
+      const svcTotal = bnServiceMin + nbServiceMin;
+      const scenarios = [
+        ['Baseline', res.baseline, COL.slate],
+        [`+${deltaServers} at non-bottleneck`, res.addNonBottleneck, COL.ochre],
+        [`+${deltaServers} at bottleneck`, res.addBottleneck, COL.teal],
+      ];
+      scenarios.forEach(([name, sc], i) => {
+        const yy = 16 + i * 34;
+        text(bs, bL - 10, yy + 17, name, { 'text-anchor': 'end', 'font-weight': i === 2 ? 600 : 400 });
+        let cur = bL;
+        const wSvc = Math.max(0, bx(svcTotal) - bL);
+        const wNb = Math.max(0, bx(sc.nb.wqMin) - bL);
+        const wBn = Math.max(0, bx(sc.bn.wqMin) - bL);
+        const r1 = svg('rect', { x: cur, y: yy + 4, width: wSvc, height: 20, fill: COL.line2 }, bs);
+        cur += wSvc;
+        const r2 = svg('rect', { x: cur, y: yy + 4, width: wNb, height: 20, fill: COL.ochre }, bs);
+        cur += wNb;
+        const r3 = svg('rect', { x: cur, y: yy + 4, width: wBn, height: 20, fill: i === 2 ? COL.teal : COL.terra }, bs);
+        cur += wBn;
+        text(bs, cur + 8, yy + 18, `${fmt.n(sc.totalLeadMin, 0)} min`, { class: 'lbl' });
+        const tipHtml = `<b>${name}</b><br>Service: ${svcTotal} min<br>Non-BN wait: ${fmt.n(sc.nb.wqMin, 1)} min<br>Bottleneck wait: ${fmt.n(sc.bn.wqMin, 1)} min<br>Total lead: ${fmt.n(sc.totalLeadMin, 1)} min`;
+        hover(r1, tipHtml); hover(r2, tipHtml); hover(r3, tipHtml);
+      });
+      text(bs, bL, bH - 4, '■ Service time   ', { 'font-size': 10.5, fill: COL.muted });
+      text(bs, bL + 95, bH - 4, '■ Non-bottleneck wait   ', { 'font-size': 10.5, fill: COL.ochre });
+      text(bs, bL + 230, bH - 4, '■ Bottleneck wait', { 'font-size': 10.5, fill: COL.terra });
+
+      // Empirical policy inspector for selected industry
+      el('insp-title').textContent = `Empirical 50-seed replay · ${ind.label}`;
+      el('insp-sub').textContent = `${ind.scenario} · ${ind.journeys} jobs/run · Measure: ${ind.measure} (${ind.unit})`;
+      const ranked = rankPolicies(ind.policies);
+      el('insp-tbl').innerHTML = `
+        <thead><tr>
+          <th>Policy</th><th>Class</th>
+          <th class="n">Wait (h)</th><th class="n">Δ Wait</th>
+          <th class="n">Cost (CAD)</th><th class="n">Δ Cost</th>
+          <th class="n">h / $10k</th>
+        </tr></thead>
+        <tbody>${ranked.map((pol) => `
+          <tr ${pol.rank === 1 ? 'class="hl"' : ''}>
+            <td><b>${pol.policy}</b></td>
+            <td><span class="chip ${CHIP_CLS[pol.classification]}">${pol.classification}</span></td>
+            <td class="n">${fmt.n(pol.kpis.critical_wait_h.mean, 2)}</td>
+            <td class="n">${pol.delta_vs_baseline.critical_wait_pct > 0 ? '+' : ''}${fmt.n(pol.delta_vs_baseline.critical_wait_pct, 2)}%</td>
+            <td class="n">${fmt.n(pol.kpis.resource_cost_CAD.mean, 0)}</td>
+            <td class="n">${pol.delta_vs_baseline.resource_cost_pct > 0 ? '+' : ''}${fmt.n(pol.delta_vs_baseline.resource_cost_pct, 2)}%</td>
+            <td class="n">${pol.is_baseline ? '—' : (pol.leverage.ratioDefined ? fmt.n(pol.leverage.hoursPer10kCAD, 1) : (pol.leverage.isCostSaving ? 'saves' : '—'))}</td>
+          </tr>
+        `).join('')}</tbody>
+      `;
+    }
+
+    indSel.addEventListener('change', () => { loadPreset(indSel.value, false); update(); });
+    for (const id of ['lam', 'ds', 'bn-ts', 'bn-s', 'nb-ts', 'nb-s', 'ca', 'cs']) {
+      el(id).addEventListener('input', update);
+    }
+
+    loadPreset(initialInd, true);
+    update();
+  </script>
+</body>
+</html>

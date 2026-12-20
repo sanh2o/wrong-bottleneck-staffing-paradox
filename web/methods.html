@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Methods &amp; Sources · Wrong-Bottleneck Staffing Paradox</title>
+  <meta name="description" content="Data provenance, paired-seed design, Kingman VUT equation, policy classification rules, and scope limits.">
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <header class="mast"><div class="in"></div></header>
+  <main class="wrap doc">
+    <section class="hero">
+      <div class="kicker">Documentation &amp; Audit Trail</div>
+      <h1>Methods, equations &amp; limitations</h1>
+      <p class="thesis">Every figure on this site aggregates 1,400 paired discrete-event simulation runs from <code>Industry-study.csv</code>, paired with an analytical Kingman / Goldratt two-stage queue model for intuition.</p>
+    </section>
+
+    <ul class="toc">
+      <li><a href="#source">1. Source dataset &amp; paired-seed design</a></li>
+      <li><a href="#metrics">2. Leverage &amp; policy classification</a></li>
+      <li><a href="#kingman">3. Kingman / Goldratt equation</a></li>
+      <li><a href="#limits">4. Scope, caveats &amp; reproducibility</a></li>
+    </ul>
+
+    <h2 id="source">1. Source dataset &amp; paired-seed design</h2>
+    <p>The empirical dataset (<code>Industry-study.csv</code>) covers four discrete-event industry workflow benchmarks, each evaluated across <b>7 policies</b> (1 baseline <code>Standard process</code>, 5 single-station staffing additions, and 1 workflow/policy redesign) using <b>50 paired random seeds</b> per policy (1,400 total runs):</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Industry</th><th>Scenario</th><th class="n">Jobs / run</th><th>Primary outcome measure</th><th>Binding stage</th></tr></thead>
+      <tbody>
+        <tr><td>Emergency Department</td><td>Riverbend ED</td><td class="n">154</td><td>Boarding time (bed hours)</td><td>Treatment bays</td></tr>
+        <tr><td>Rail Classification Yard</td><td>Juniper Junction</td><td class="n">68</td><td>Missed connections (car-hours)</td><td>Classification</td></tr>
+        <tr><td>Semiconductor Fab</td><td>Violet Ridge (short segment)</td><td class="n">53</td><td>Die yield (% passing)</td><td>Patterning</td></tr>
+        <tr><td>Hub-and-Spoke Airline</td><td>Meridian Air</td><td class="n">57</td><td>Final delay (passenger hours)</td><td>Central hub</td></tr>
+      </tbody>
+    </table></div>
+    <p style="margin-top:10px">Within each seed, identical arrival streams and service draws are replayed across all 7 policies so differences reflect intervention effects rather than Monte Carlo noise. Mean, min, and max across all 50 seeds are published in <code>web/data/industries.json</code> and <code>results/results.csv</code>.</p>
+
+    <h2 id="metrics">2. Leverage &amp; policy classification</h2>
+    <div class="eq">deltaWaitPct = (wait_policy - wait_baseline) / wait_baseline × 100
+deltaCostPct = (cost_policy - cost_baseline) / cost_baseline × 100
+delayReductionPer10k = (wait_baseline - wait_policy) / ((cost_policy - cost_baseline) / 10,000)   [when Δcost &gt; 0]</div>
+    <p>Policies are classified purely from <code>(deltaWaitPct, deltaCostPct)</code> in <code>web/js/model.js</code>:</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Class</th><th>Rule</th><th>Interpretation</th></tr></thead>
+      <tbody>
+        <tr><td><span class="chip info">Cost-saving process redesign</span></td><td><code>Δwait &le; &minus;1.5%</code> and <code>Δcost &le; &minus;0.5%</code></td><td>Cuts both delay and resource cost (e.g., earlier ward transfer, rail pre-sorting, or faster shift close).</td></tr>
+        <tr><td><span class="chip good">True bottleneck lever</span></td><td><code>Δwait &le; &minus;1.5%</code> (added/flat cost)</td><td>Meaningfully relieves queue wait by adding capacity at or near the binding constraint.</td></tr>
+        <tr><td><span class="chip warn">Zero-gain vanity addition</span></td><td><code>Δcost &gt; 0%</code> and <code>Δwait &gt; &minus;1.5%</code></td><td>Spends more budget for near-zero queue relief because the station is not binding.</td></tr>
+        <tr><td><span class="chip bad">Trade-off</span></td><td><code>Δwait &ge; +2.0%</code> (or remaining edge cases)</td><td>Worsens critical wait to pursue another objective (e.g., higher fab die yield from extra inspection).</td></tr>
+      </tbody>
+    </table></div>
+
+    <h2 id="kingman">3. Kingman / Goldratt equation</h2>
+    <p>On the <a href="calculator.html">Calculator</a> page, each station in the two-stage serial workflow is evaluated with Kingman’s VUT approximation:</p>
+    <div class="eq">ρ = (λ_per_min × t_s) / s
+W_q ≈ (ρ / (1 - ρ)) × ((c_a² + c_s²) / 2) × t_s
+totalLead = W_q_bottleneck + W_q_non_bottleneck + t_s_bottleneck + t_s_non_bottleneck</div>
+    <p>Utilization <code>ρ</code> is clamped to <code>0.99</code> solely to keep rendered charts and KPIs finite when a user drags into overload; an explicit saturation warning is displayed whenever raw <code>ρ &ge; 1.00</code>. Note that in pooled multi-server <code>G/G/s</code> queues, Sakasegawa’s scaling further shrinks wait roughly by <code>1/s</code>, so the single-line Kingman formula above serves as a conservative pedagogical illustration of the utilization cliff rather than a site-level forecast.</p>
+
+    <h2 id="limits">4. Scope, caveats &amp; reproducibility</h2>
+    <ul>
+      <li><b>Fictional benchmarks &amp; illustrative CAD:</b> All site service times, staffing wages, and penalty rates are illustrative Canadian dollars. They are not empirical measurements of a specific hospital, railroad, fab, or airline.</li>
+      <li><b>Administrative flow only:</b> The emergency department scenario models queue timing only and must never be used for clinical decisions.</li>
+      <li><b>Omitted downstream capacity:</b> Shortening boarding time in the emergency model removes wait inside the ED stream without charging inpatient ward capacity or downstream costs.</li>
+      <li><b>Schedule padding vs. speed:</b> In the airline scenario, <code>Pad the hub turn</code> shifts departure targets by 15 minutes, lifting on-time % (39.65% &rarr; 60.56%) while actual mean critical wait stays unchanged (14.80 h &rarr; 14.79 h).</li>
+      <li><b>Zero external runtime dependencies:</b> Self-hosted WOFF2 fonts (Newsreader &amp; JetBrains Mono) and pure client-side SVG rendering ensure offline reliability.</li>
+    </ul>
+    <div class="eq">python3 scripts/build_data.py
+node --test tests/model.test.mjs
+python3 scripts/qa_domain.py
+node scripts/results.mjs</div>
+  </main>
+  <footer><div class="in"></div></footer>
+
+  <script type="module">
+    import { renderChrome } from './js/kit.js';
+    renderChrome({
+      brandMain: 'Wrong-Bottleneck',
+      brandSub: 'Operations Benchmarks',
+      repo: 'https://github.com/sanh2o/wrong-bottleneck-staffing-paradox',
+      tabs: [
+        ['home', 'index.html', 'Industries'],
+        ['calc', 'calculator.html', 'Calculator'],
+        ['meth', 'methods.html', 'Methods & sources'],
+      ],
+      active: 'meth',
+      footerHtml: '<span>Open calculation study &middot; MIT / CC-BY-4.0 (see repository LICENSE)</span>',
+    });
+  </script>
+</body>
+</html>
